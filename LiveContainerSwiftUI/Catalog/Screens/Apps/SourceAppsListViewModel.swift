@@ -15,8 +15,8 @@ class SourceAppsListViewModel: ObservableObject {
         didSet {
             appsStamp = CACurrentMediaTime()
             // A page append leaves the rows already on screen alone, so only the
-            // new tail is a fresh arrival. Anything else (reset, repo/category
-            // switch, refresh) is a new batch starting at the first row.
+            // new tail is a fresh arrival. Anything else (reset, repo switch,
+            // refresh) is a new batch starting at the first row.
             appsBatchStart = Self.isAppend(oldValue, apps) ? oldValue.count : 0
         }
     }
@@ -138,7 +138,7 @@ class SourceAppsListViewModel: ObservableObject {
         errorMessage = nil
 
         guard let repository, currentEndpoint() != nil else {
-            errorMessage = "Invalid repository URL"
+            errorMessage = "lc.flek.installer.invalidRepoURL".loc
             isLoading = false
             return
         }
@@ -301,7 +301,6 @@ class SourceAppsListViewModel: ObservableObject {
         keptAwaitingRefresh = nil
     }
 
-    //since alt store doesnt provide data if app is adult or not make them all non adult by default
     nonisolated static func decodeCustomRepo(_ data: Data) throws -> [FSAppModel] {
         let response = try JSONDecoder().decode(RepoResponse.self, from: data)
 
@@ -323,13 +322,13 @@ class SourceAppsListViewModel: ObservableObject {
                 app_name: app.name,
                 app_version: release?.absoluteVersion ?? release?.version ?? app.version ?? "Unknown",
                 app_short_description: app.localizedDescription ?? "",
-                app_isAdult: 0,
                 install_url: installURL,
                 app_developer: app.developerName,
                 app_size: release?.size ?? app.size,
                 app_date: release?.date ?? app.versionDate,
                 app_downloads: app.downloads,
-                app_screenshots: app.screenshotURLs.isEmpty ? nil : app.screenshotURLs
+                app_screenshots: app.screenshotURLs.isEmpty ? nil : app.screenshotURLs,
+                app_bundle_id: app.bundleIdentifier
             )
         }
     }

@@ -17,7 +17,11 @@ struct LCTabView: View {
     
     @State var previousSelectedTab : LCTabIdentifier = .apps
     @State private var didRunStartup = false
-    
+    /// The language screen of a new FlekDeck, in front of everything else
+    /// until a language is picked. Asked before `.task` below marks FlekDeck as
+    /// set up (FlekLanguageWelcomeView.swift).
+    @State private var showsLanguageWelcome = FlekLanguageWelcome.isDue()
+
     @EnvironmentObject var sharedModel : SharedModel
     @EnvironmentObject var sceneDelegate: SceneDelegate
     @State var shouldToggleMainWindowOpen = false
@@ -31,10 +35,21 @@ struct LCTabView: View {
     
     var body: some View {
         Group {
-            // FlekDeck: the springboard home screen replaces the old tab bar.
-            // Settings and the Installer are now opened as full-screen pages from
-            // the home screen instead of being separate tabs.
-            LCAppListView(searchContext: searchContextAppList)
+            if showsLanguageWelcome {
+                // The home screen is drawn only after it, so that it is drawn
+                // in the language picked.
+                FlekLanguageWelcomeView {
+                    withAnimation(.easeInOut(duration: 0.35)) {
+                        showsLanguageWelcome = false
+                    }
+                }
+                .transition(.opacity)
+            } else {
+                // FlekDeck: the springboard home screen replaces the old tab bar.
+                // Settings and the Installer are now opened as full-screen pages from
+                // the home screen instead of being separate tabs.
+                LCAppListView(searchContext: searchContextAppList)
+            }
         }
         .modifier(DeferBottomHomeGestureModifier())
         .alert("lc.common.error".loc, isPresented: $errorShow) {
@@ -83,6 +98,8 @@ struct LCTabView: View {
             // Mobile Data that the FlekJIT shortcut switched off for a launch
             // which never got as far as switching it back on.
             FlekMobileDataShortcut.shared.turnMobileDataBackOn()
+            // The VPN goes off once JIT is on for an app in a window.
+            FlekJITVPNWatch.shared.start()
             runStartupIfNeeded()
         }
         .onReceive(pub) { out in
@@ -231,7 +248,7 @@ struct LCTabView: View {
         
         let task = SecTaskCreateFromSelf(nil)
         guard let value = SecTaskCopyValueForEntitlement(task, "application-identifier" as CFString, nil), let appIdentifier = value.takeRetainedValue() as? String else {
-            errorInfo = "Unable to determine application-identifier"
+            errorInfo = "lc.flek.error.noAppIdentifier".loc
             errorShow = true
             return
         }
@@ -262,15 +279,18 @@ struct LCTabView: View {
         }
     }
     
+    /// Set on FlekDeck's first start, by every version: the language screen
+    /// goes by it to tell a new FlekDeck from one already in use.
+    static let didSetupRepositoriesKey = "DidSetupDefaultRepositories"
+
     /// Seeds nothing. This build ships with no sources of its own: the user
     /// either imports an IPA by hand or adds a repository themselves, and an
     /// empty list is what makes that the only way in.
     ///
     /// Kept as a no-op rather than deleted at the call site so the first-launch
-    /// flag stays claimed — a later build that does want to seed something can
-    /// tell a fresh install from one that has already been through this.
+    /// flag stays claimed (`didSetupRepositoriesKey`).
     private func setupInitialRepositoriesIfNeeded() {
-        UserDefaults.standard.set(true, forKey: "DidSetupDefaultRepositories")
+        UserDefaults.standard.set(true, forKey: Self.didSetupRepositoriesKey)
     }
 
     /// One-time startup work. Kept idempotent and behind a flag because the
@@ -312,7 +332,7 @@ struct LCTabView: View {
         }
         
         guard let bookmark = LCUtils.bookmark(for: LCPath.docPath) else {
-            errorInfo = "Failed to create bookmark for Documents folder?"
+            errorInfo = "lc.flek.error.documentsBookmark".loc
             errorShow = true
             return
         }

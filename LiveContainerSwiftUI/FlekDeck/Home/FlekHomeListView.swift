@@ -32,6 +32,9 @@ struct FlekHomeListView<Menu: View>: View {
     /// Observed for the built-in apps' badges, so the Settings count comes and
     /// goes with the certificate as it does on the grid.
     @EnvironmentObject private var sharedModel: SharedModel
+    /// And for the progress of an install that replaces an app, drawn over that
+    /// app's icon.
+    @ObservedObject private var installQueue = LCInstallQueue.shared
 
     @State private var draggedItem: FlekHomeItem?
     /// Whether the drag layer is mounted. Set true a beat after entering edit
@@ -234,13 +237,24 @@ struct FlekHomeListView<Menu: View>: View {
         return 0
     }
 
+    /// The install over the app's icon, one that replaces it: under way, or
+    /// failed and not tapped yet.
+    private func updateShown(on app: LCAppModel) -> InstallItem? {
+        app.appInfo.relativeBundlePath.flatMap { installQueue.installShown(on: $0) }
+    }
+
     @ViewBuilder
     private func iconView(for item: FlekHomeItem) -> some View {
         switch item {
         case .defaultApp(let kind):
             Image(kind.iconAssetName).resizable().scaledToFill()
         case .installed(let app):
-            Image(uiImage: app.appInfo.iconIsDarkIcon(darkModeIcon)).resizable().scaledToFill()
+            if let update = updateShown(on: app) {
+                FlekInstallIcon(state: update.installState, size: 68, corner: 15,
+                                image: app.appInfo.iconIsDarkIcon(darkModeIcon))
+            } else {
+                FlekListAppIcon(app: app, image: app.appInfo.iconIsDarkIcon(darkModeIcon))
+            }
         case .installing, .placeholder:
             Color.clear
         }
@@ -267,6 +281,25 @@ struct FlekHomeListView<Menu: View>: View {
         return false
     }
 
+}
+
+/// An installed app's icon in the list, and over it the sign of FlekJIT's
+/// search while a launch of the app waits on it. Watches the app, which the
+/// list itself does not.
+private struct FlekListAppIcon: View {
+    @ObservedObject var app: LCAppModel
+    let image: UIImage
+
+    var body: some View {
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFill()
+            .overlay {
+                if app.isLookingForJIT {
+                    FlekJITSearchSign(size: 68)
+                }
+            }
+    }
 }
 
 /// Tuning knob for the list row surface. Matches the value `flekGlassCard`

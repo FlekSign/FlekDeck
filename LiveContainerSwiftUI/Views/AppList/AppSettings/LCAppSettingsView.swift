@@ -30,6 +30,9 @@ struct LCAppSettingsView: View {
     
     @EnvironmentObject private var sharedModel : SharedModel
     
+    // Geode, for Geometry Dash (FlekGeode).
+    @StateObject private var geodeSwitch = FlekGeodeSwitch()
+    
     init(model: LCAppModel) {
         self.appInfo = model.appInfo
         self._model = ObservedObject(wrappedValue: model)
@@ -66,7 +69,7 @@ struct LCAppSettingsView: View {
                             Text("lc.appSettings.tweakFolder".loc)
                                 .foregroundColor(.primary)
                             Spacer()
-                            Text(model.uiTweakFolder == nil ? "None" : model.uiTweakFolder!)
+                            Text(model.uiTweakFolder == nil ? "lc.common.none".loc : model.uiTweakFolder!)
                                 .multilineTextAlignment(.trailing)
                         }
                     }
@@ -138,7 +141,8 @@ struct LCAppSettingsView: View {
                     Text("lc.appSettings.launchWithJit".loc)
                 }
                 .disabled(model.uiIs32bit)
-                if #available(iOS 26.0, *), model.uiIsJITNeeded, !model.uiIs32bit {
+                // With Geode on, Geode's own script is used (FlekGeode).
+                if #available(iOS 26.0, *), model.uiIsJITNeeded, !model.uiIs32bit, !model.uiGeode {
                     let isBuiltinScript = model.jitLaunchScriptJs?.hasPrefix("/") ?? true
                         Picker(selection: $model.jitLaunchScriptJs) {
                             // The selection is optional, and a tag only matches
@@ -148,7 +152,7 @@ struct LCAppSettingsView: View {
                             // for compat with other scripts we still have to put the script contents back in
                             Text("universal.js").tag(String?.some("/Frameworks/StikJIT.framework/universal.js"))
                             Text("legacy.js").tag(String?.some("/Frameworks/StikJIT.framework/legacy.js"))
-                            Text("Custom").tag(isBuiltinScript ? "" : model.jitLaunchScriptJs)
+                            Text("lc.appSettings.jit26.custom".loc).tag(isBuiltinScript ? "" : model.jitLaunchScriptJs)
                         } label: {
                             Text("lc.appSettings.jit26.script".loc)
                         }
@@ -174,10 +178,13 @@ struct LCAppSettingsView: View {
                         }
                     }
                 }
-                if model.uiIs32bit {
+                // Only where there is a choice to make: with one emulator, the
+                // default is that one (see Flek32BitSupport). Kept while the app
+                // has its own, so that it can be put back to the default.
+                if model.uiIs32bit, sharedModel.arm32EmuApps.count > 1 || !model.uiSelected32BitEmulator.isEmpty {
                     Picker(selection: $model.uiSelected32BitEmulator) {
+                        Text("lc.common.default".loc).tag("")
                         ForEach(sharedModel.arm32EmuApps, id: \.self) { app in
-                            Text("lc.common.default".loc).tag("")
                             Text(app.appInfo.displayName()).tag(app.appInfo.relativeBundlePath!)
                         }
                     } label: {
@@ -193,6 +200,30 @@ struct LCAppSettingsView: View {
                         Text("lc.appSettings.launchWithJitDesc".loc)
                     }
                 
+            }
+
+            if FlekGeode.isGame(model.appInfo) {
+                Section {
+                    Toggle(isOn: geodeSwitch.binding(for: model)) {
+                        Text("lc.flek.geode".loc)
+                    }
+                    // TweakLoader is what loads it
+                    .disabled(model.uiDontInjectTweakLoader && model.uiDontLoadTweakLoader)
+                    if model.uiGeode {
+                        // The same setting as Launch with JIT above: without
+                        // it, the game is prepared for Geode before the launch
+                        // (FlekGeodeJITLess).
+                        Picker(selection: $model.uiIsJITNeeded) {
+                            Text("lc.flek.geode.mode.withoutJIT".loc).tag(false)
+                            Text("lc.flek.geode.mode.withJIT".loc).tag(true)
+                        } label: {
+                            Text("lc.flek.geode.mode".loc)
+                        }
+                        FlekGeodeStatusRow(geodeSwitch: geodeSwitch, app: model)
+                    }
+                } footer: {
+                    Text("lc.flek.geode.footer".loc)
+                }
             }
 
             Section {
@@ -236,7 +267,8 @@ struct LCAppSettingsView: View {
                     if let supportedLanguage = model.supportedLanguages {
                         Form {
                             Picker(selection: $model.uiSelectedLanguage) {
-                                Text("lc.common.auto".loc).tag("")
+                                // No language of its own: the app follows FlekDeck's.
+                                Text("lc.appSettings.language.sameAsFlekDeck".loc).tag("")
                                 
                                 ForEach(supportedLanguage, id:\.self) { language in
                                     if language != "Base" {
@@ -267,7 +299,7 @@ struct LCAppSettingsView: View {
                         Text("lc.common.language".loc)
                         Spacer()
                         if model.uiSelectedLanguage == "" {
-                            Text("lc.common.auto".loc)
+                            Text("lc.appSettings.language.sameAsFlekDeck".loc)
                                 .foregroundStyle(.gray)
                         } else {
                             Text(Locale.current.localizedString(forIdentifier: model.uiSelectedLanguage) ?? model.uiSelectedLanguage)
@@ -464,7 +496,7 @@ struct LCAppSettingsView: View {
                 model.jitLaunchScriptJs = try Data(contentsOf: url).base64EncodedString()
                 model.jitLaunchScriptName = url.lastPathComponent
             } catch {
-                errorInfo = "Failed to read file: \(error.localizedDescription)"
+                errorInfo = "lc.flek.appSettings.readFileFailed %@".localizeWithFormat(error.localizedDescription)
                 errorShow = true
             }
         } onDismiss: {
@@ -525,7 +557,7 @@ struct LCAppSettingsView: View {
         do {
             let url = try result.get()
             guard url.startAccessingSecurityScopedResource() else {
-                errorInfo = "unable to access directory, startAccessingSecurityScopedResource returns false"
+                errorInfo = "lc.flek.appSettings.folderAccessFailed".loc
                 errorShow = true
                 return
             }
@@ -544,7 +576,7 @@ struct LCAppSettingsView: View {
             }
             
             guard let bookmark = LCUtils.bookmark(for: url) else {
-                errorInfo = "Unable to generate a bookmark for the selected URL!"
+                errorInfo = "lc.flek.appSettings.bookmarkFailed".loc
                 errorShow = true
                 return
             }
@@ -749,7 +781,7 @@ extension LCAppSettingsView : LCContainerViewDelegate {
             }
 
         } catch {
-            errorInfo = "Cannot create Library/Preferences folder!".loc
+            errorInfo = "lc.flek.appSettings.preferencesFolderFailed".loc
             errorShow = true
         }
         return container.containerURL

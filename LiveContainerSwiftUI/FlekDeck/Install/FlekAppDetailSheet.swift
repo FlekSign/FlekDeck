@@ -204,6 +204,7 @@ struct FlekAppDetailSheet: View {
             if !didSeedOverrides {
                 didSeedOverrides = true
                 overrides.displayName = app.app_name
+                overrides.listingName = app.app_name
             }
             model.useListingDescription(app.app_short_description)
             await model.loadGalleryAspect(photos: app.app_screenshots ?? [])
@@ -362,15 +363,19 @@ struct FlekAppDetailSheet: View {
         }
     }
 
+    @ViewBuilder
     private func installButtonContent(_ state: InstallButtonState) -> some View {
-        HStack(spacing: 3) {
-            if state == .done {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 10, weight: .bold))
-                    // Arrives with the green rather than after it.
-                    .transition(reduceMotion ? .opacity
-                                             : .scale.combined(with: .opacity))
-            }
+        if state == .done {
+            // The mark alone, as on a list row: "Installed" with a mark before
+            // it was the longest label the capsule had, and in many languages
+            // ("ZAINSTALOWANO", "ΕΓΚΑΤΑΣΤΑΘΗΚΕ") more than it could hold.
+            Image(systemName: "checkmark")
+                .font(.system(size: 15, weight: .bold))
+                // Arrives with the green rather than after it.
+                .transition(reduceMotion ? .opacity
+                                         : .scale.combined(with: .opacity))
+                .accessibilityLabel(installButtonTitle(state))
+        } else {
             Text(installButtonTitle(state))
                 // Uppercased through `textCase` rather than in the string,
                 // so each language is raised by its own rules.
@@ -459,26 +464,6 @@ struct FlekAppDetailSheet: View {
         case .active: return Color(.systemRed)
         case .done: return .green
         }
-    }
-
-    // MARK: Warning
-
-    private func warningCard(_ text: String) -> some View {
-        HStack(alignment: .center, spacing: 14) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 28, weight: .regular))
-                .foregroundStyle(.orange)
-            Text(text)
-                .font(.system(size: 16))
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .fill(Color(.secondarySystemGroupedBackground)))
-        .padding(.horizontal, Self.hPadding)
     }
 
     // MARK: Stats

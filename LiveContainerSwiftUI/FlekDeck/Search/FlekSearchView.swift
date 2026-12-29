@@ -91,7 +91,7 @@ struct FlekSearchView: View {
                 Image(systemName: FlekSymbol.appGrid)
                     .font(.system(size: 75, weight: .thin))
                     .foregroundStyle(Color.white.opacity(0.6))
-                Text("Nothing found")
+                Text("lc.flek.installer.nothingFound".loc)
                     .font(.system(size: 20))
                     .foregroundStyle(Color.white)
                 if let note = repoSearch.sourcesNote {

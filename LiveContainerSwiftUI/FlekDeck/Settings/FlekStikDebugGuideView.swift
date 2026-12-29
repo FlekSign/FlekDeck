@@ -128,7 +128,7 @@ struct FlekStikDebugGuideView: View {
         var id: Int { shots[0] }
     }
 
-    /// The pictures open in the store's screenshot viewer: pinch and double-tap
+    /// The pictures open in the app page's screenshot viewer: pinch and double-tap
     /// to zoom, drag down to close, and on iOS 18 the zoom transition out of
     /// the picture tapped. How the transition's source is kept steady is told
     /// in FlekAppDetailSheet, where this comes from.

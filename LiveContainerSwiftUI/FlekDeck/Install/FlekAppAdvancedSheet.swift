@@ -251,7 +251,7 @@ struct FlekAppAdvancedSheet: View {
     /// custom icon, and the bundle ID left to the IPA.
     private func reset() {
         overrides.cleanUpStagedIcon()
-        overrides = FlekInstallOverrides(displayName: app.app_name)
+        overrides = FlekInstallOverrides(displayName: app.app_name, listingName: app.app_name)
         name = app.app_name
         bundleID = ""
         iconImage = nil

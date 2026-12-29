@@ -56,6 +56,8 @@ struct FlekInstallerView: View {
     @State private var switchCount = 0
     @State private var switcherBarVisible = true
     @State private var barIsLandscape = false
+    /// Whether the page is beside another app, with its split handle under it.
+    @State private var splitHandleBelow = false
     /// Bumped to (re)center the selected repo in the pill after the sources
     /// sheet is dismissed, so the shift animation plays once it's visible.
     @State private var pillRecenterNonce = 0
@@ -96,6 +98,9 @@ struct FlekInstallerView: View {
     /// used to be here pushed the buttons off the bottom of the screen.
     private var bottomBarInset: CGFloat {
         if barOccupiesBottom { return 12 }
+        // Beside another app that inset is the page's split handle's, which takes the
+        // touches there: the controls stop above it.
+        if splitHandleBelow { return 0 }
         // Where there is a home-indicator inset, sink into it and leave a 2pt margin.
         // Where there isn't one there is nothing to sink into, so add a margin instead
         // of letting the controls sit flush against the screen edge.
@@ -176,7 +181,7 @@ struct FlekInstallerView: View {
                     onEnded: sourceSwipeEnded))
 
             // Top-edge blur: sits above the list but below the bars so the
-            // content fades out as it scrolls up under the pill/category bar.
+            // content fades out as it scrolls up under the source pill.
             topEdgeBlur
 
             VStack(spacing: 0) {
@@ -220,6 +225,12 @@ struct FlekInstallerView: View {
         .onReceive(NotificationCenter.default.publisher(for: .multitaskBarVisibilityChanged)) { _ in
             // Animate the bottom bar / blur shift in sync with the switcher bar's
             // slide (same easing + duration) instead of snapping.
+            withAnimation(.easeInOut(duration: 0.2)) {
+                updateSwitcherBarState()
+            }
+        }
+        // Put beside another app, or given the whole screen back.
+        .onReceive(NotificationCenter.default.publisher(for: .multitaskPageFrameChanged)) { _ in
             withAnimation(.easeInOut(duration: 0.2)) {
                 updateSwitcherBarState()
             }
@@ -399,10 +410,10 @@ struct FlekInstallerView: View {
     }
 
     /// Distance from the top safe-area edge down to the bottom of the floating
-    /// bars (source pill + category bar when shown).
+    /// source pill.
     private var barsBottomInset: CGFloat {
-        // During search both floating top bars (source pill + category bar) are
-        // hidden, so reserve only a small top margin for the results list.
+        // During search the source pill is hidden, so reserve only a small top
+        // margin for the results list.
         guard !searchActive else { return 8 }
         return 8 + 52                        // pill top padding + pill height
     }
@@ -426,7 +437,7 @@ struct FlekInstallerView: View {
     private var listBottomInset: CGFloat { 80 + (trayHeight > 0 ? trayHeight + 10 : 0) }
 
     /// Progressive blur from the very top edge of the screen (through the safe
-    /// area) down to the bottom of the category bar — strongest at the top,
+    /// area) down to the bottom of the source pill — strongest at the top,
     /// easing to clear for an organic falloff. Material + gradient-alpha mask
     /// (the pre-iOS-26 native approach, matching the bottom blur in this view).
     /// iOS 26 could instead use `scrollEdgeEffectStyle(.soft, for: .top)`.
@@ -438,7 +449,7 @@ struct FlekInstallerView: View {
             let falloff: CGFloat = searchActive ? 15 : 50
             let total = max(geo.safeAreaInsets.top + barsBottomInset + falloff, 1)
             // Real progressive blur: radius ramps from strong at the top edge to
-            // none ~50pt below the bottom of the category bar.
+            // none ~50pt below the bottom of the source pill.
             VariableBlurView(maxBlurRadius: searchActive ? 15 : 20, direction: .top)
                 .frame(height: total)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -715,8 +726,6 @@ struct FlekInstallerView: View {
         }
     }
 
-    // MARK: Category bar
-
     // MARK: Content
 
     @ViewBuilder
@@ -870,7 +879,7 @@ struct FlekInstallerView: View {
                     Image(systemName: FlekSymbol.appGrid)
                         .font(.system(size: 56, weight: .thin))
                         .foregroundStyle(Color(.systemGray3))
-                    Text("Nothing found")
+                    Text("lc.flek.installer.nothingFound".loc)
                         .font(.system(size: 20))
                         .foregroundStyle(Color(.label))
                     if let note = repoSearch.sourcesNote {
@@ -1208,7 +1217,8 @@ struct FlekInstallerView: View {
             url: app.install_url,
             name: overrides?.displayName ?? app.app_name,
             iconURL: app.app_icon,
-            overrides: overrides
+            overrides: overrides,
+            bundleID: app.app_bundle_id
         )
     }
 
@@ -1258,6 +1268,7 @@ struct FlekInstallerView: View {
             // keeps the safe default (true → 12pt padding) during setup.
             guard mgr.isVisible else { return }
             switcherBarVisible = mgr.isSwitcherBarVisible
+            splitHandleBelow = mgr.splitHandleRoom(forAppUUID: "internal-installer") > 0
         }
     }
 
@@ -1375,17 +1386,26 @@ private struct FlekRowEntrance: ViewModifier {
 private struct FlekSourceSwipeGesture: ViewModifier {
     var isEnabled: Bool
     var onBegan: () -> Void
-    /// How far the finger has gone sideways since the swipe started.
+    /// How far the finger has gone sideways since the swipe started, towards
+    /// the trailing edge: right, or left where the language reads that way.
     var onChanged: (CGFloat) -> Void
     /// How far it went, and its speed, in points a second, as it lifted.
     var onEnded: (CGFloat, _ velocity: CGFloat) -> Void
 
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var drag = FlekSourceSwipeDrag()
+
+    /// A finger's movement is told in the screen's terms, and an offset is
+    /// given in the layout's, which a right-to-left language mirrors.
+    private var trailing: CGFloat { layoutDirection == .rightToLeft ? -1 : 1 }
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            content.gesture(FlekSourceSwipeRecognizer(isEnabled: isEnabled, onBegan: onBegan,
-                                                      onChanged: onChanged, onEnded: onEnded))
+            let trailing = trailing
+            content.gesture(FlekSourceSwipeRecognizer(
+                isEnabled: isEnabled, onBegan: onBegan,
+                onChanged: { onChanged($0 * trailing) },
+                onEnded: { onEnded($0 * trailing, $1 * trailing) }))
         } else {
             content.simultaneousGesture(dragGesture, including: isEnabled ? .all : .subviews)
         }
@@ -1414,7 +1434,7 @@ private struct FlekSourceSwipeGesture: ViewModifier {
                     }
                 }
                 drag.sample = (translation, value.time)
-                onChanged(translation)
+                onChanged(translation * trailing)
             }
             .onEnded { value in
                 defer { drag.isSideways = nil }
@@ -1425,8 +1445,8 @@ private struct FlekSourceSwipeGesture: ViewModifier {
                 // A flick too quick to be sampled shows in where SwiftUI expects
                 // the drag to have carried on to.
                 let carriedOn = value.predictedEndTranslation.width - value.translation.width
-                if abs(speed) < 450 && abs(carriedOn) > 120 { speed = carriedOn * 4 }
-                onEnded(value.translation.width - drag.origin, speed)
+                if !resting && abs(speed) < 450 && abs(carriedOn) > 120 { speed = carriedOn * 4 }
+                onEnded((value.translation.width - drag.origin) * trailing, speed * trailing)
             }
     }
 }
@@ -1470,13 +1490,18 @@ private struct FlekSourceSwipeRecognizer: UIGestureRecognizerRepresentable {
             // Measured from where it set off, so the page starts from where it
             // stood rather than jumping the distance it took to tell.
             context.coordinator.origin = translation
+            context.coordinator.movedAt = CACurrentMediaTime()
             onBegan()
             onChanged(0)
         case .changed:
+            context.coordinator.movedAt = CACurrentMediaTime()
             onChanged(translation - context.coordinator.origin)
         case .ended:
-            onEnded(translation - context.coordinator.origin,
-                    context.converter.velocity(in: .global)?.x ?? 0)
+            // A finger that came to rest before lifting has no speed left, but
+            // the recognizer still tells the one it last moved at.
+            let isResting = CACurrentMediaTime() - context.coordinator.movedAt > 0.08
+            let velocity = context.converter.velocity(in: .global)?.x ?? 0
+            onEnded(translation - context.coordinator.origin, isResting ? 0 : velocity)
         case .cancelled, .failed:
             onEnded(translation - context.coordinator.origin, 0)
         default:
@@ -1486,12 +1511,19 @@ private struct FlekSourceSwipeRecognizer: UIGestureRecognizerRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var origin: CGFloat = 0
+        /// When the finger last moved.
+        var movedAt: TimeInterval = 0
 
         /// Sideways only. A drag that sets off any other way fails the pan at
         /// once and is the list's alone.
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
-            let movement = pan.translation(in: pan.view)
+            var movement = pan.translation(in: pan.view)
+            // Counted from the distance it takes to begin: right at that
+            // distance there is none yet, only where the finger is heading.
+            if movement == .zero {
+                movement = pan.velocity(in: pan.view)
+            }
             return abs(movement.x) > abs(movement.y) * 1.2
         }
     }
@@ -1548,30 +1580,18 @@ private extension View {
     }
 
     /// iOS 16+: put the keyboard away as soon as the results are scrolled.
-    // Erased to AnyView for the same reason as `scrollClipDisabledIfAvailable`
-    // below: an opaque return type would bake an iOS 16-only modifier type into
-    // this function's static type, which the runtime resolves on iOS 15 before
-    // the availability check runs.
+    // Erased to AnyView: an opaque return type would bake an iOS 16-only
+    // modifier type into this function's static type, which the runtime
+    // resolves on iOS 15 before the availability check runs.
     func scrollDismissesKeyboardIfAvailable() -> AnyView {
         if #available(iOS 16.0, *) { return AnyView(self.scrollDismissesKeyboard(.immediately)) }
         return AnyView(self)
     }
 
     /// iOS 16+: keep a placeholder list from scrolling — there is nothing under
-    /// it to reach. Erased to AnyView for the same reason as the helpers around it.
+    /// it to reach. Erased to AnyView for the same reason as the one above.
     func scrollDisabledIfAvailable() -> AnyView {
         if #available(iOS 16.0, *) { return AnyView(self.scrollDisabled(true)) }
-        return AnyView(self)
-    }
-
-    /// iOS 17+: let content (e.g. pill shadows) draw outside the scroll view's
-    /// bounds instead of being clipped. No-op below iOS 17 (shadow stays clipped).
-    // Erased to AnyView: `scrollClipDisabled` is iOS 17+, and an opaque return
-    // type would bake its modifier type into this function's static type. The
-    // runtime resolves that type before the availability check ever runs, so on
-    // iOS 16 the lookup fails and traps.
-    func scrollClipDisabledIfAvailable() -> AnyView {
-        if #available(iOS 17.0, *) { return AnyView(self.scrollClipDisabled()) }
         return AnyView(self)
     }
 

@@ -189,13 +189,9 @@ class SharedModel: ObservableObject {
         UIDevice.current.userInterfaceIdiom == .phone
     }()
     
-    static let isLiquidGlassEnabled = {
-        if #available(iOS 19.0, *), (dyld_get_program_sdk_version() >= 0x1a0000 || UserDefaults.standard.bool(forKey: "com.apple.SwiftUI.IgnoreSolariumLinkedOnCheck")) {
-            if let compatibilityEnabled = Bundle.main.infoDictionary?["UIDesignRequiresCompatibility"] as? Bool, compatibilityEnabled {
-                return false
-            }
-            
-            return true
+    static let isLiquidGlassEnabled: Bool = {
+        if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern:-2), "_UISolariumEnabled") {
+            return unsafeBitCast(symbol, to: (@convention(c) () -> Bool).self)()
         }
         return false
     }()
@@ -351,15 +347,6 @@ extension Bundle {
         let value = (infoDictionary?["encryptedUdid"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return value?.isEmpty == false ? value : nil
-    }
-}
-
-extension String {
-    /// Whether this is shaped like an iOS device's UDID: eight hex digits, a
-    /// hyphen and sixteen more on devices since the iPhone XS, forty hex
-    /// digits on older ones. What is left in a half-cleared field is not.
-    var isDeviceUDID: Bool {
-        range(of: "^([0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9A-Fa-f]{40})$", options: .regularExpression) != nil
     }
 }
 
@@ -594,31 +581,31 @@ enum BatchMoveError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .emptySource(let url):
-            return "Source URL is invalid: \(url)"
+            return "lc.flek.move.sourceInvalid %@".localizeWithFormat(String(describing: url))
         case .sourceDoesNotExist(let url):
-            return "Source does not exist: \(url.path)"
+            return "lc.flek.move.sourceMissing %@".localizeWithFormat(url.path)
         case .sourceIsNotReachable(let url, let error):
-            return "Source is not reachable: \(url.path). \(error)"
+            return "lc.flek.move.sourceUnreachable %@ %@".localizeWithFormat(url.path, String(describing: error))
         case .sourceParentIsNotWritable(let url):
-            return "Source parent is not writable: : \(url.path)"
+            return "lc.flek.move.sourceParentNotWritable %@".localizeWithFormat(url.path)
         case .destinationAlreadyExists(let url):
-            return "Destination already exists: \(url.path). Delete or rename this file/folder to continue."
+            return "lc.flek.move.destinationExists %@".localizeWithFormat(url.path)
         case .destinationParentDoesNotExist(let url):
-            return "Destination parent directory does not exist: \(url.path)"
+            return "lc.flek.move.destinationParentMissing %@".localizeWithFormat(url.path)
         case .destinationParentIsNotDirectory(let url):
-            return "Destination parent is not a directory: \(url.path)"
+            return "lc.flek.move.destinationParentNotFolder %@".localizeWithFormat(url.path)
         case .destinationParentIsNotWritable(let url):
-            return "Destination parent is not writable: \(url.path)"
+            return "lc.flek.move.destinationParentNotWritable %@".localizeWithFormat(url.path)
         case .duplicateSource(let url):
-            return "Duplicate source URL in move list: \(url.path)"
+            return "lc.flek.move.duplicateSource %@".localizeWithFormat(url.path)
         case .duplicateDestination(let url):
-            return "Duplicate destination URL in move list: \(url.path)"
+            return "lc.flek.move.duplicateDestination %@".localizeWithFormat(url.path)
         case .sourceEqualsDestination(let url):
-            return "Source and destination are the same: \(url.path)"
+            return "lc.flek.move.sameSourceAndDestination %@".localizeWithFormat(url.path)
         case .moveWouldPlaceDirectoryInsideItself(let source, let destination):
-            return "Cannot move directory \(source.path) inside itself at \(destination.path)"
+            return "lc.flek.move.intoItself %@ %@".localizeWithFormat(source.path, destination.path)
         case .moveFailed(let source, let destination, let error):
-            return "Failed to move \(source.path) to \(destination.path). \(error)"
+            return "lc.flek.move.failed %@ %@ %@".localizeWithFormat(source.path, destination.path, String(describing: error))
         }
     }
 
